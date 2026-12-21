@@ -9,7 +9,6 @@ using UnityEngine;
 
 namespace PortalToll
 {
-    public enum Rounding { Up, Down, Nearest, Random }
     public enum MessageMode { Center, TopLeft, Off }
 
     // Portals normally refuse a player who carries metal (any item the game marks as not teleportable).
@@ -231,22 +230,7 @@ namespace PortalToll
 
         internal static int LossFor(int total, float fraction)
         {
-            int taxable = total - FreeAllowance.Value;
-            if (taxable <= 0 || fraction <= 0f) return 0;
-            float exact = taxable * fraction;
-            int loss;
-            switch (RoundingMode.Value)
-            {
-                case Rounding.Down: loss = Mathf.FloorToInt(exact + 0.0001f); break;
-                case Rounding.Nearest: loss = Mathf.FloorToInt(exact + 0.5001f); break;
-                case Rounding.Random:
-                    loss = Mathf.FloorToInt(exact + 0.0001f);
-                    if (UnityEngine.Random.value < exact - loss) loss++;
-                    break;
-                // The small offset keeps float error from turning an exact half into one extra item.
-                default: loss = Mathf.CeilToInt(exact - 0.0001f); break;
-            }
-            return Mathf.Clamp(loss, 0, taxable);
+            return TollRules.Loss(total, fraction, FreeAllowance.Value, RoundingMode.Value, () => UnityEngine.Random.value);
         }
 
         internal static void ChargeToll(Player player, TeleportWorld portal)

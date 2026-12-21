@@ -14,6 +14,8 @@ namespace PortalToll
     // Portals normally refuse a player who carries metal (any item the game marks as not teleportable).
     // This plugin lets the player through and has the portal destroy a share of those items instead.
     [BepInPlugin(Guid, "Portal Toll", "1.3.0")]
+    [BepInDependency(BackpackAccess.AdventureBackpacksGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(BackpackAccess.SmoothbrainBackpacksGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "jellydotexe.portaltoll";
@@ -25,6 +27,7 @@ namespace PortalToll
         internal static ConfigEntry<Rounding> RoundingMode;
         internal static ConfigEntry<int> FreeAllowance;
         internal static ConfigEntry<string> ItemOverrides;
+        internal static ConfigEntry<BackpackMode> BackpackItems;
         internal static ConfigEntry<bool> TollStonePortals;
         internal static ConfigEntry<bool> TollTeleportAllWorlds;
         internal static ConfigEntry<MessageMode> Message;
@@ -70,6 +73,11 @@ namespace PortalToll
                 "Example: IronScrap:0.25, DragonEgg:0, BlackMetal:1. Use prefab names (the names the spawn command uses). " +
                 "0 makes an item toll free. Items the game normally lets through can be listed too, and are then tolled. " +
                 "A value set in the '" + ItemSection + "' section wins over this list.");
+
+            BackpackItems = Config.Bind("2 - Toll", "BackpackItems", BackpackMode.Toll,
+                "Restricted items inside backpacks (Adventure Backpacks, Smoothbrain Backpacks). " +
+                "Toll: counted and tolled with everything else. Block: the portal refuses you, as in the unmodded game. " +
+                "Ignore: not counted (Portal Toll 1.3.0 behaviour).");
 
             TollStonePortals = Config.Bind("3 - Free portals", "TollStonePortals", true,
                 "Charge the toll at stone portals, which let everything through in the unmodded game. " +
@@ -216,6 +224,8 @@ namespace PortalToll
         // Loss fraction for this item, or 0 when it is not tolled.
         internal static float FractionFor(ItemDrop.ItemData item)
         {
+            // Never toll a container: taking it would destroy everything inside.
+            if (IsAltered(item) || BackpackAccess.InventoryOf(item) != null) return 0f;
             float fraction;
             ConfigEntry<float> entry;
             if (item.m_dropPrefab != null && itemEntries.TryGetValue(item.m_dropPrefab.name.ToLowerInvariant(), out entry) && entry.Value >= 0f)
@@ -225,7 +235,75 @@ namespace PortalToll
                 if (item.m_dropPrefab != null && overrides.TryGetValue(item.m_dropPrefab.name.ToLowerInvariant(), out fraction)) return fraction;
                 if (overrides.TryGetValue(item.m_shared.m_name.ToLowerInvariant(), out fraction)) return fraction;
             }
-            return item.m_shared.m_teleportable ? 0f : LossFraction.Value;
+            return IsRestricted(item) ? LossFraction.Value : 0f;
+        }
+
+        // Whether the item's prefab is teleportable. Backpack mods switch the flag off on their own copy when the backpack holds metal.
+        private static bool PrefabTeleportable(ItemDrop.ItemData item)
+        {
+            if (item.m_dropPrefab != null && ObjectDB.instance != null)
+            {
+                GameObject prefab = ObjectDB.instance.GetItemPrefab(item.m_dropPrefab.name);
+                ItemDrop drop = prefab != null ? prefab.GetComponent<ItemDrop>() : null;
+                if (drop != null && drop.m_itemData != null && drop.m_itemData.m_shared != null) return drop.m_itemData.m_shared.m_teleportable;
+            }
+            return item.m_shared.m_teleportable;
+        }
+
+        // An item the unmodded game keeps from portals (metal, eggs...).
+        internal static bool IsRestricted(ItemDrop.ItemData item) { return !PrefabTeleportable(item); }
+
+        // A container some mod marked as not teleportable at runtime, because of what is inside it.
+        internal static bool IsAltered(ItemDrop.ItemData item) { return !item.m_shared.m_teleportable && PrefabTeleportable(item); }
+
+        private static Carried Describe(ItemDrop.ItemData item, bool inBackpack)
+        {
+            return new Carried
+            {
+                InBackpack = inBackpack,
+                Restricted = IsRestricted(item),
+                Forbidden = item.m_shared.m_toolTier >= 1000,
+                Altered = IsAltered(item),
+                // Backpacks inside backpacks are not read, so they count as unknown containers.
+                IsSupportedBackpack = !inBackpack && BackpackAccess.InventoryOf(item) != null,
+            };
+        }
+
+        // Everything the player carries: pockets first, then the contents of supported backpacks unless BackpackItems is Ignore.
+        // stacks lists the same items in the same order, with the inventory each one is in.
+        internal static List<Carried> Scan(Player player, out List<(Inventory inv, ItemDrop.ItemData item)> stacks)
+        {
+            var carried = new List<Carried>();
+            stacks = new List<(Inventory, ItemDrop.ItemData)>();
+            Inventory pockets = player.GetInventory();
+            var backpacks = new List<Inventory>();
+            foreach (ItemDrop.ItemData item in pockets.GetAllItems())
+            {
+                carried.Add(Describe(item, false));
+                stacks.Add((pockets, item));
+                Inventory inside = BackpackAccess.InventoryOf(item);
+                if (inside != null && inside != pockets && !backpacks.Contains(inside)) backpacks.Add(inside);
+            }
+            if (BackpackItems.Value == BackpackMode.Ignore) return carried;
+            foreach (Inventory backpack in backpacks)
+            {
+                foreach (ItemDrop.ItemData item in backpack.GetAllItems())
+                {
+                    carried.Add(Describe(item, true));
+                    stacks.Add((backpack, item));
+                }
+            }
+            return carried;
+        }
+
+        // Whether this inventory is inside a supported backpack the player carries in their pockets.
+        internal static bool IsCarriedBackpack(Player player, Inventory inventory)
+        {
+            foreach (ItemDrop.ItemData item in player.GetInventory().GetAllItems())
+            {
+                if (BackpackAccess.InventoryOf(item) == inventory) return true;
+            }
+            return false;
         }
 
         internal static int LossFor(int total, float fraction)
@@ -240,39 +318,43 @@ namespace PortalToll
             float multiplier = MultiplierFor(portal);
             if (multiplier <= 0f) return;
 
-            Inventory inventory = player.GetInventory();
-            var totals = new Dictionary<string, int>();
+            List<(Inventory inv, ItemDrop.ItemData item)> stacks;
+            Scan(player, out stacks);
+            Inventory pockets = player.GetInventory();
+            var byName = new Dictionary<string, List<(Inventory inv, ItemDrop.ItemData item)>>();
             var fractions = new Dictionary<string, float>();
             var order = new List<string>();
-            foreach (ItemDrop.ItemData item in inventory.GetAllItems())
+            foreach (var stack in stacks)
             {
-                float fraction = FractionFor(item);
+                float fraction = FractionFor(stack.item);
                 if (fraction <= 0f) continue;
-                string name = item.m_shared.m_name;
-                if (!totals.ContainsKey(name))
+                string name = stack.item.m_shared.m_name;
+                if (!byName.ContainsKey(name))
                 {
-                    totals[name] = 0;
+                    byName[name] = new List<(Inventory, ItemDrop.ItemData)>();
                     fractions[name] = Mathf.Clamp01(fraction * multiplier);
                     order.Add(name);
                 }
-                totals[name] += item.m_stack;
+                byName[name].Add(stack);
             }
             if (order.Count == 0) return;
 
             var lost = new List<string>();
             foreach (string name in order)
             {
-                int toRemove = LossFor(totals[name], fractions[name]);
-                if (toRemove <= 0) continue;
+                List<(Inventory inv, ItemDrop.ItemData item)> group = byName[name];
+                var counts = new List<int>();
+                int total = 0;
+                foreach (var stack in group) { counts.Add(stack.item.m_stack); total += stack.item.m_stack; }
+                int[] take = TollRules.Take(LossFor(total, fractions[name]), counts);
                 int removed = 0;
-                // Copy the list: removing a whole stack changes the inventory while we walk it.
-                foreach (ItemDrop.ItemData item in new List<ItemDrop.ItemData>(inventory.GetAllItems()))
+                // Pockets come first in the list, so they are emptied before backpacks.
+                for (int i = 0; i < group.Count; i++)
                 {
-                    if (removed >= toRemove) break;
-                    if (item.m_shared.m_name != name || FractionFor(item) <= 0f) continue;
-                    int take = Math.Min(item.m_stack, toRemove - removed);
-                    if (take >= item.m_stack && item.m_equipped) player.UnequipItem(item, false);
-                    if (inventory.RemoveItem(item, take)) removed += take;
+                    if (take[i] <= 0) continue;
+                    var stack = group[i];
+                    if (stack.inv == pockets && take[i] >= stack.item.m_stack && stack.item.m_equipped) player.UnequipItem(stack.item, false);
+                    if (stack.inv.RemoveItem(stack.item, take[i])) removed += take[i];
                 }
                 if (removed > 0) lost.Add(removed + " " + Localization.instance.Localize(name));
             }
@@ -288,17 +370,42 @@ namespace PortalToll
 
     internal static class Patches
     {
-        // Lift the "you carry metal" block. Items the game never lets through (tool tier 1000+) stay blocked.
+        // Lift the "you carry metal" block for the player's own inventory and their supported backpacks.
+        // Runs first so other mods' checks run after it and can still refuse the trip. Other inventories keep the game's answer.
         [HarmonyPatch(typeof(Inventory), nameof(Inventory.IsTeleportable))]
         [HarmonyPostfix]
+        [HarmonyPriority(Priority.First)]
         private static void AllowRestrictedItems(Inventory __instance, ref bool __result)
         {
             if (__result || !Plugin.Enabled.Value || !Plugin.LiftPortalBlock.Value) return;
-            foreach (ItemDrop.ItemData item in __instance.GetAllItems())
+            Player player = Player.m_localPlayer;
+            if (player == null || __instance == null) return;
+            try
             {
-                if (item.m_shared.m_toolTier >= 1000) return;
+                List<(Inventory inv, ItemDrop.ItemData item)> stacks;
+                if (__instance == player.GetInventory())
+                {
+                    __result = TollRules.CanPass(Plugin.Scan(player, out stacks), Plugin.BackpackItems.Value);
+                    return;
+                }
+                if (Plugin.BackpackItems.Value == BackpackMode.Block || !Plugin.IsCarriedBackpack(player, __instance)) return;
+                var inside = new List<Carried>();
+                foreach (ItemDrop.ItemData item in __instance.GetAllItems())
+                {
+                    inside.Add(new Carried
+                    {
+                        InBackpack = true,
+                        Restricted = Plugin.IsRestricted(item),
+                        Forbidden = item.m_shared.m_toolTier >= 1000,
+                        Altered = Plugin.IsAltered(item),
+                    });
+                }
+                __result = TollRules.CanPass(inside, Plugin.BackpackItems.Value);
             }
-            __result = true;
+            catch (Exception e)
+            {
+                Plugin.Log.LogError("Portal check failed: " + e);
+            }
         }
 
         // The item list is filled in stages (game, then other mods), so look again at each stage.

@@ -13,7 +13,7 @@ namespace PortalToll
 
     // Portals normally refuse a player who carries metal (any item the game marks as not teleportable).
     // This plugin lets the player through and has the portal destroy a share of those items instead.
-    [BepInPlugin(Guid, "Portal Toll", "1.3.0")]
+    [BepInPlugin(Guid, "Portal Toll", "1.4.0")]
     [BepInDependency(BackpackAccess.AdventureBackpacksGuid, BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(BackpackAccess.SmoothbrainBackpacksGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public class Plugin : BaseUnityPlugin

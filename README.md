@@ -31,6 +31,12 @@ Toll
 - `FreeAllowance` (0) - how many of each item you can carry for free before the toll kicks in.
 - `ItemOverrides` - custom rates for specific items, like `IronScrap:0.25, DragonEgg:0, BlackMetal:1`. Uses prefab names. You can also list items that normally teleport fine if you want them taxed too.
 
+Backpacks
+
+- `BackpackItems` (Toll) - what happens to metal inside a backpack. `Toll` counts it with everything else, so 10 iron in your pockets plus 10 in your backpack is 20 iron and costs you 10. Your pockets pay first, then the backpack. `Block` makes the portal refuse you, like the normal game does. `Ignore` doesn't count it at all, which is how it worked before 1.4.0.
+- Works with Adventure Backpacks and Smoothbrain's Backpacks. The backpack itself never gets eaten, only what's in it.
+- Backpacks from other mods aren't read, so if one of them has metal in it the portal refuses you like normal. No sneaking.
+
 Stone portals and "teleport all" worlds
 
 The game already lets metal through in these cases. By default the toll still applies.
@@ -63,8 +69,8 @@ It's client side. Anyone who has it pays the toll, anyone who doesn't gets block
 
 ## Known issues
 
-- Only looks at your own inventory. Stuff inside modded backpacks isn't counted.
 - Will probably fight with other mods that change the portal metal rule.
+- Smoothbrain's Backpacks support hasn't been tested in game yet. The current version of that mod (1.3.8) doesn't load on the latest Valheim, so there was nothing to test against. Adventure Backpacks is tested.
 - This is a new mod and hasn't had much testing yet. If something's broken, open an issue on [GitHub](https://github.com/JellyDOTexe/PortalToll/issues).
 
 ## Source

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+- Metal in backpacks (Adventure Backpacks, Smoothbrain Backpacks) now pays the toll. New `BackpackItems` setting: Toll, Block or Ignore.
+- Backpacks and other containers from mods Portal Toll doesn't know about now block portals as in the unmodded game, instead of letting metal through.
+
 ## 1.3.0
 - New `6 - Portals` section with a toll multiplier for every kind of portal, including portals added by other mods. Created when the game loads.
 

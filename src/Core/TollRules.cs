@@ -54,7 +54,13 @@ namespace PortalToll
             return take;
         }
 
-        // Whether a player carrying these items may use a portal. Backpack contents are only listed when they are checked.
+        // Whether this item pays the toll. Ignore mode leaves backpack contents alone.
+        public static bool Tolls(Carried item, BackpackMode mode)
+        {
+            return !(item.InBackpack && mode == BackpackMode.Ignore);
+        }
+
+        // Whether a player carrying these items (backpack contents included) may use a portal.
         public static bool CanPass(IEnumerable<Carried> items, BackpackMode mode)
         {
             foreach (Carried item in items)

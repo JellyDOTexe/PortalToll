@@ -269,7 +269,8 @@ namespace PortalToll
             };
         }
 
-        // Everything the player carries: pockets first, then the contents of supported backpacks unless BackpackItems is Ignore.
+        // Everything the player carries: pockets first, then the contents of supported backpacks (also in Ignore mode,
+        // so forbidden items inside still keep the portal shut).
         // stacks lists the same items in the same order, with the inventory each one is in.
         internal static List<Carried> Scan(Player player, out List<(Inventory inv, ItemDrop.ItemData item)> stacks)
         {
@@ -284,7 +285,6 @@ namespace PortalToll
                 Inventory inside = BackpackAccess.InventoryOf(item);
                 if (inside != null && inside != pockets && !backpacks.Contains(inside)) backpacks.Add(inside);
             }
-            if (BackpackItems.Value == BackpackMode.Ignore) return carried;
             foreach (Inventory backpack in backpacks)
             {
                 foreach (ItemDrop.ItemData item in backpack.GetAllItems())
@@ -319,13 +319,16 @@ namespace PortalToll
             if (multiplier <= 0f) return;
 
             List<(Inventory inv, ItemDrop.ItemData item)> stacks;
-            Scan(player, out stacks);
+            List<Carried> carried = Scan(player, out stacks);
+            BackpackMode mode = BackpackItems.Value;
             Inventory pockets = player.GetInventory();
             var byName = new Dictionary<string, List<(Inventory inv, ItemDrop.ItemData item)>>();
             var fractions = new Dictionary<string, float>();
             var order = new List<string>();
-            foreach (var stack in stacks)
+            for (int s = 0; s < stacks.Count; s++)
             {
+                var stack = stacks[s];
+                if (!TollRules.Tolls(carried[s], mode)) continue;
                 float fraction = FractionFor(stack.item);
                 if (fraction <= 0f) continue;
                 string name = stack.item.m_shared.m_name;

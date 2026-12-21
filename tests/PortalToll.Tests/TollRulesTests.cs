@@ -84,4 +84,20 @@ public class TollRulesTests
         var items = new[] { new Carried { Altered = true, IsSupportedBackpack = true } };
         Assert.True(TollRules.CanPass(items, BackpackMode.Ignore));
     }
+
+    [Fact]
+    public void Tolls_IgnoreMode_SkipsOnlyBackpackContents()
+    {
+        Assert.False(TollRules.Tolls(new Carried { InBackpack = true, Restricted = true }, BackpackMode.Ignore));
+        Assert.True(TollRules.Tolls(new Carried { Restricted = true }, BackpackMode.Ignore));
+        Assert.True(TollRules.Tolls(new Carried { InBackpack = true, Restricted = true }, BackpackMode.Toll));
+        Assert.True(TollRules.Tolls(new Carried { InBackpack = true, Restricted = true }, BackpackMode.Block));
+    }
+
+    [Fact]
+    public void CanPass_IgnoreMode_ForbiddenInsideSupportedBackpack_Blocks()
+    {
+        var items = new[] { new Carried { Altered = true, IsSupportedBackpack = true }, new Carried { InBackpack = true, Forbidden = true } };
+        Assert.False(TollRules.CanPass(items, BackpackMode.Ignore));
+    }
 }
